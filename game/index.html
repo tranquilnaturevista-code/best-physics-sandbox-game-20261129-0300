@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Topple Yard — a physics sandbox</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #7ec8f7; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .panel { background: rgba(20, 28, 40, 0.86); border: 1px solid rgba(255,255,255,0.18); border-radius: 12px; color: #f4f7fa; box-shadow: 0 4px 18px rgba(0,0,0,0.25); }
+  button { font: inherit; color: inherit; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.16); border-radius: 8px; cursor: pointer; padding: 6px 10px; }
+  button:hover { background: rgba(255,255,255,0.18); }
+  button.active { background: #ffd94a; color: #20242c; border-color: #ffd94a; font-weight: 700; }
+  button.warn { background: rgba(229, 83, 75, 0.25); border-color: rgba(229, 83, 75, 0.6); }
+  /* Top bar: title, score, actions, demo scenes. */
+  #topbar { position: fixed; top: 10px; left: 10px; right: 10px; min-height: 52px; display: flex; align-items: center; gap: 14px; padding: 6px 14px; z-index: 5; flex-wrap: wrap; }
+  #topbar .title { font-size: 20px; font-weight: 800; letter-spacing: 0.5px; white-space: nowrap; }
+  #topbar .title span { color: #ffd94a; }
+  #topbar .tag { font-size: 12px; color: #b9c4d0; white-space: nowrap; }
+  #topbar .stats { display: flex; gap: 14px; font-size: 14px; white-space: nowrap; }
+  #topbar .stats b { color: #ffd94a; }
+  #topbar .group { display: flex; gap: 6px; align-items: center; }
+  #topbar .sep { width: 1px; height: 26px; background: rgba(255,255,255,0.2); }
+  #topbar .group button { font-size: 13px; padding: 6px 9px; }
+  /* Left toolbar: build and spawn tools. */
+  #toolbar { position: fixed; left: 10px; top: 78px; z-index: 5; padding: 10px; width: 148px; }
+  #toolbar h2 { margin: 2px 4px 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: #b9c4d0; }
+  #toolbar .tool { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; margin-bottom: 6px; padding: 8px 10px; font-size: 14px; }
+  #toolbar .tool .glyph { width: 22px; text-align: center; font-size: 16px; }
+  #toolbar .tool .key { margin-left: auto; font-size: 11px; color: #b9c4d0; border: 1px solid rgba(255,255,255,0.25); border-radius: 4px; padding: 0 5px; }
+  #toolbar .tool.active .key { color: #20242c; border-color: #20242c; }
+  #toolbar .sizes { display: flex; gap: 6px; margin-top: 10px; }
+  #toolbar .sizes button { flex: 1; padding: 5px 0; font-size: 12px; }
+  #toolbar .note { margin: 10px 4px 0; font-size: 11px; line-height: 1.5; color: #b9c4d0; }
+  /* Bottom hint bar. */
+  #hint { position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 5; padding: 7px 16px; font-size: 13px; color: #e8edf2; white-space: nowrap; }
+  #hint b { color: #ffd94a; }
+  /* Toast messages. */
+  #toast { position: fixed; left: 50%; bottom: 56px; transform: translateX(-50%); z-index: 6; padding: 8px 18px; font-size: 14px; color: #20242c; background: #ffd94a; border-radius: 999px; font-weight: 600; opacity: 0; transition: opacity 0.25s; pointer-events: none; }
+  #toast.show { opacity: 1; }
+  /* Help panel. */
+  #help { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 8; padding: 20px 24px; width: 460px; max-width: 92vw; display: none; }
+  #help.open { display: block; }
+  #help h2 { margin: 0 0 10px; font-size: 20px; }
+  #help h2 span { color: #ffd94a; }
+  #help table { border-collapse: collapse; font-size: 14px; }
+  #help td { padding: 3px 10px 3px 0; vertical-align: top; }
+  #help td:first-child { font-weight: 700; color: #ffd94a; white-space: nowrap; }
+  #help p { font-size: 14px; line-height: 1.55; color: #dbe2ea; }
+  #help .close { margin-top: 12px; }
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="Topple Yard: a physics sandbox. Build towers, bridges and cars from balls, crates, planks, ropes and wheels, then knock them down."></canvas>
+<p id="status" role="status" aria-live="polite"></p>
+
+<div id="topbar" class="panel">
+  <div class="title">TOPPLE <span>YARD</span></div>
+  <div class="stats">
+    <span>Score <b id="stat-score">0</b></span>
+    <span>Stars <b id="stat-stars">0</b></span>
+    <span>Parts <b id="stat-parts">0</b></span>
+    <span>Best <b id="stat-best">0</b></span>
+  </div>
+  <div class="sep"></div>
+  <div class="group">
+    <button id="btn-pause" title="Pause (Space)">Pause</button>
+    <button id="btn-gravity" title="Toggle gravity (G)">Gravity: On</button>
+    <button id="btn-wind" title="Gust of wind (W)">Wind</button>
+    <button id="btn-quake" title="Earthquake (Q)">Quake</button>
+    <button id="btn-blast" title="Explosion at the pointer (B)">Blast</button>
+    <button id="btn-clear" class="warn" title="Clear everything (C)">Clear</button>
+  </div>
+  <div class="sep"></div>
+  <div class="group" id="demos">
+    <button data-demo="tower" title="Build a crate tower">Tower</button>
+    <button data-demo="bridge" title="Build a plank bridge">Bridge</button>
+    <button data-demo="car" title="Build a car and a ramp">Car</button>
+    <button data-demo="domino" title="Build a domino run">Dominoes</button>
+  </div>
+</div>
+
+<div id="toolbar" class="panel">
+  <h2>Build &amp; Spawn</h2>
+  <button class="tool" data-tool="ball"><span class="glyph">&#9679;</span>Ball<span class="key">1</span></button>
+  <button class="tool" data-tool="box"><span class="glyph">&#9635;</span>Crate<span class="key">2</span></button>
+  <button class="tool" data-tool="plank"><span class="glyph">&#8212;</span>Plank<span class="key">3</span></button>
+  <button class="tool" data-tool="rope"><span class="glyph">&#8767;</span>Rope<span class="key">4</span></button>
+  <button class="tool" data-tool="wheel"><span class="glyph">&#9678;</span>Wheel<span class="key">5</span></button>
+  <button class="tool" data-tool="pin"><span class="glyph">&#9673;</span>Pin<span class="key">6</span></button>
+  <button class="tool" data-tool="grab"><span class="glyph">&#9995;</span>Grab<span class="key">7</span></button>
+  <button class="tool" data-tool="eraser"><span class="glyph">&#10005;</span>Eraser<span class="key">8</span></button>
+  <div class="sizes">
+    <button data-size="0" title="Small parts">S</button>
+    <button data-size="1" class="active" title="Medium parts">M</button>
+    <button data-size="2" title="Large parts">L</button>
+  </div>
+  <p class="note">Drag with Plank or Rope to build between two points — ends weld to nearby parts. Right-drag always grabs.</p>
+  <div class="sizes">
+    <button id="btn-sound" title="Sound on/off (M)">Sound: On</button>
+    <button id="btn-help" title="How to play (H)">Help</button>
+  </div>
+</div>
+
+<div id="hint" class="panel">Click to spawn &nbsp;•&nbsp; Drag planks between points &nbsp;•&nbsp; <b>1–8</b> tools &nbsp;•&nbsp; <b>Space</b> pause &nbsp;•&nbsp; Knock the <b>gold stars</b> down for points</div>
+<div id="toast"></div>
+
+<div id="help" class="panel">
+  <h2>How to play <span>Topple Yard</span></h2>
+  <p>Topple Yard is a physics sandbox. There is no way to lose — build whatever
+  you like from balls, crates, planks, ropes and wheels, then knock it down
+  with wind, quakes and blasts. Golden stars sit on top of tall things: knock
+  a star flying, or drop it to the floor, to score 100 points.</p>
+  <table>
+    <tr><td>1 – 8</td><td>Ball, Crate, Plank, Rope, Wheel, Pin, Grab, Eraser</td></tr>
+    <tr><td>Click</td><td>Spawn the chosen part (or pin / erase)</td></tr>
+    <tr><td>Drag</td><td>Plank / Rope: build between two points, welded to nearby parts</td></tr>
+    <tr><td>Right-drag</td><td>Grab and fling any part</td></tr>
+    <tr><td>Space</td><td>Pause / resume</td></tr>
+    <tr><td>G</td><td>Gravity on / off (build in zero-g, then drop it!)</td></tr>
+    <tr><td>B / W / Q</td><td>Blast at pointer / Wind gust / Earthquake</td></tr>
+    <tr><td>C / R</td><td>Clear the yard / Back to the starter yard</td></tr>
+    <tr><td>D</td><td>Next demo scene (Tower, Bridge, Car, Dominoes)</td></tr>
+    <tr><td>M / H</td><td>Sound on / off, this help</td></tr>
+  </table>
+  <button class="close" id="btn-help-close">Got it</button>
+</div>
+
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
